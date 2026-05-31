@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details. */
 
 const static Json::StaticString FIELD_NAME("name");
 const static Json::StaticString FIELD_FIELD_NAME("field_name");
+const static Json::StaticString FIELD_FIELDS_NAME("field_names");
 
 RC IndexMeta::init(const char *name, const FieldMeta &field)
 {
@@ -31,41 +32,100 @@ RC IndexMeta::init(const char *name, const FieldMeta &field)
 
   name_  = name;
   field_ = field.name();
+  fields_.clear();
+  fields_.push_back(field.name());
+  return RC::SUCCESS;
+}
+
+RC IndexMeta::init(const char *name, const vector<const FieldMeta *> &fields)
+{
+  if (common::is_blank(name)) {
+    LOG_ERROR("Failed to init index, name is empty.");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  if (fields.empty()) {
+    LOG_ERROR("Failed to init index, fields is empty.");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  name_ = name;
+  fields_.clear();
+  field_.clear();
+  for (const FieldMeta *field : fields) {
+    fields_.push_back(field->name());
+  }
+  field_ = fields_.front();
   return RC::SUCCESS;
 }
 
 void IndexMeta::to_json(Json::Value &json_value) const
 {
-  json_value[FIELD_NAME]       = name_;
-  json_value[FIELD_FIELD_NAME] = field_;
+  json_value[FIELD_NAME] = name_;
+  if (fields_.size() == 1) {
+    json_value[FIELD_FIELD_NAME] = fields_[0];
+  } else {
+    Json::Value fields_arr;
+    for (const string &f : fields_) {
+      fields_arr.append(f);
+    }
+    json_value[FIELD_FIELDS_NAME] = std::move(fields_arr);
+  }
 }
 
 RC IndexMeta::from_json(const TableMeta &table, const Json::Value &json_value, IndexMeta &index)
 {
   const Json::Value &name_value  = json_value[FIELD_NAME];
-  const Json::Value &field_value = json_value[FIELD_FIELD_NAME];
   if (!name_value.isString()) {
     LOG_ERROR("Index name is not a string. json value=%s", name_value.toStyledString().c_str());
     return RC::INTERNAL;
   }
 
-  if (!field_value.isString()) {
-    LOG_ERROR("Field name of index [%s] is not a string. json value=%s",
-        name_value.asCString(), field_value.toStyledString().c_str());
+  const Json::Value &field_value = json_value[FIELD_FIELD_NAME];
+  const Json::Value &fields_value = json_value[FIELD_FIELDS_NAME];
+
+  if (field_value.isString()) {
+    // single field (backward compatible)
+    const FieldMeta *field = table.field(field_value.asCString());
+    if (nullptr == field) {
+      LOG_ERROR("Deserialize index [%s]: no such field: %s", name_value.asCString(), field_value.asCString());
+      return RC::SCHEMA_FIELD_MISSING;
+    }
+    return index.init(name_value.asCString(), *field);
+  }
+
+  if (!fields_value.isArray() || fields_value.size() <= 0) {
+    LOG_ERROR("Field names of index [%s] is not an array. json value=%s",
+        name_value.asCString(), json_value.toStyledString().c_str());
     return RC::INTERNAL;
   }
 
-  const FieldMeta *field = table.field(field_value.asCString());
-  if (nullptr == field) {
-    LOG_ERROR("Deserialize index [%s]: no such field: %s", name_value.asCString(), field_value.asCString());
-    return RC::SCHEMA_FIELD_MISSING;
+  vector<const FieldMeta *> fields;
+  for (const auto &f : fields_value) {
+    if (!f.isString()) {
+      LOG_ERROR("Field name in index [%s] is not a string.", name_value.asCString());
+      return RC::INTERNAL;
+    }
+    const FieldMeta *field = table.field(f.asCString());
+    if (nullptr == field) {
+      LOG_ERROR("Deserialize index [%s]: no such field: %s", name_value.asCString(), f.asCString());
+      return RC::SCHEMA_FIELD_MISSING;
+    }
+    fields.push_back(field);
   }
 
-  return index.init(name_value.asCString(), *field);
+  return index.init(name_value.asCString(), fields);
 }
 
 const char *IndexMeta::name() const { return name_.c_str(); }
 
 const char *IndexMeta::field() const { return field_.c_str(); }
 
-void IndexMeta::desc(ostream &os) const { os << "index name=" << name_ << ", field=" << field_; }
+void IndexMeta::desc(ostream &os) const
+{
+  os << "index name=" << name_ << ", fields=";
+  for (size_t i = 0; i < fields_.size(); i++) {
+    if (i > 0) os << ",";
+    os << fields_[i];
+  }
+}

@@ -197,6 +197,27 @@ public:
     const FieldMeta *field_meta = field_expr->field().meta();
     cell.reset();
     cell.set_type(field_meta->type());
+
+    if (field_meta->type() == AttrType::TEXTS) {
+      const char *data = this->record_->data() + field_meta->offset();
+      int32_t marker;
+      memcpy(&marker, data, sizeof(marker));
+      if (marker == -1) {
+        // LOB reference
+        int64_t lob_offset, lob_length;
+        memcpy(&lob_offset, data + sizeof(marker), sizeof(lob_offset));
+        memcpy(&lob_length, data + sizeof(marker) + sizeof(lob_offset), sizeof(lob_length));
+        char *buf = new char[lob_length + 1];
+        table_->lob_handler()->get_data(lob_offset, lob_length, buf);
+        buf[lob_length] = '\0';
+        cell.set_string(buf, lob_length);
+        delete[] buf;
+      } else {
+        cell.set_data(data, field_meta->len());
+      }
+      return RC::SUCCESS;
+    }
+
     cell.set_data(this->record_->data() + field_meta->offset(), field_meta->len());
     return RC::SUCCESS;
   }

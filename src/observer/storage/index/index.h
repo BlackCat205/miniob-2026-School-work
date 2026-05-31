@@ -44,7 +44,15 @@ public:
   {
     return RC::UNSUPPORTED;
   }
+  virtual RC create(Table *table, const char *file_name, const IndexMeta &index_meta, const vector<const FieldMeta *> &field_metas)
+  {
+    return RC::UNSUPPORTED;
+  }
   virtual RC open(Table *table, const char *file_name, const IndexMeta &index_meta, const FieldMeta &field_meta)
+  {
+    return RC::UNSUPPORTED;
+  }
+  virtual RC open(Table *table, const char *file_name, const IndexMeta &index_meta, const vector<const FieldMeta *> &field_metas)
   {
     return RC::UNSUPPORTED;
   }
@@ -52,6 +60,7 @@ public:
   virtual bool is_vector_index() { return false; }
 
   const IndexMeta &index_meta() const { return index_meta_; }
+  const vector<FieldMeta> &field_metas() const { return field_metas_; }
 
   /**
    * @brief 插入一条数据
@@ -90,10 +99,12 @@ public:
 
 protected:
   RC init(const IndexMeta &index_meta, const FieldMeta &field_meta);
+  RC init(const IndexMeta &index_meta, const vector<const FieldMeta *> &field_metas);
 
 protected:
-  IndexMeta index_meta_;  ///< 索引的元数据
-  FieldMeta field_meta_;  ///< 当前实现仅考虑一个字段的索引
+  IndexMeta       index_meta_;  ///< 索引的元数据
+  FieldMeta       field_meta_;  ///< 当前实现仅考虑一个字段的索引
+  vector<FieldMeta> field_metas_; ///< 多列索引的字段元数据
 };
 
 /**

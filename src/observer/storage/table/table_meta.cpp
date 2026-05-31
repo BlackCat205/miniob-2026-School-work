@@ -166,6 +166,16 @@ const IndexMeta *TableMeta::find_index_by_field(const char *field) const
   return nullptr;
 }
 
+const IndexMeta *TableMeta::find_index_by_fields(const vector<string> &fields) const
+{
+  for (const IndexMeta &index : indexes_) {
+    if (index.fields() == fields) {
+      return &index;
+    }
+  }
+  return nullptr;
+}
+
 const IndexMeta *TableMeta::index(int i) const { return &indexes_[i]; }
 
 int TableMeta::index_num() const { return indexes_.size(); }

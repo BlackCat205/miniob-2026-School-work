@@ -28,6 +28,7 @@ See the Mulan PSL v2 for more details. */
 #include "storage/index/bplus_tree_index.h"
 #include "storage/index/index.h"
 #include "storage/record/record_manager.h"
+#include "storage/record/lob_handler.h"
 #include "storage/table/table.h"
 #include "storage/trx/trx.h"
 #include "storage/record/heap_record_scanner.h"
@@ -98,9 +99,21 @@ RC Table::create(Db *db, int32_t table_id, const char *path, const char *name, c
 
   db_       = db;
 
-  string             data_file = table_data_file(base_dir, name);
-  BufferPoolManager &bpm       = db->buffer_pool_manager();
-  rc                           = bpm.create_file(data_file.c_str());
+  string data_file = table_data_file(base_dir, name);
+  {
+    string lob_file = table_lob_file(base_dir, name);
+    lob_handler_ = new LobFileHandler();
+    rc = lob_handler_->create_file(lob_file.c_str());
+    if (rc != RC::SUCCESS) {
+      LOG_ERROR("Failed to create lob file. file name=%s", lob_file.c_str());
+      delete lob_handler_;
+      lob_handler_ = nullptr;
+      return rc;
+    }
+  }
+
+  BufferPoolManager &bpm = db->buffer_pool_manager();
+  rc                     = bpm.create_file(data_file.c_str());
   if (rc != RC::SUCCESS) {
     LOG_ERROR("Failed to create disk buffer pool of data file. file name=%s", data_file.c_str());
     return rc;
@@ -143,6 +156,17 @@ RC Table::open(Db *db, const char *meta_file, const char *base_dir)
   fs.close();
 
   db_       = db;
+
+  {
+    string lob_file = table_lob_file(base_dir, name());
+    lob_handler_ = new LobFileHandler();
+    RC rc = lob_handler_->open_file(lob_file.c_str());
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("Failed to open lob file. file name=%s, may not exist", lob_file.c_str());
+      delete lob_handler_;
+      lob_handler_ = nullptr;
+    }
+  }
 
   // // 加载数据文件
   // RC rc = init_record_handler(base_dir);
@@ -259,7 +283,30 @@ RC Table::set_value_to_record(char *record_data, const Value &value, const Field
     if (copy_len > data_len) {
       copy_len = data_len + 1;
     }
+    memcpy(record_data + field->offset(), value.data(), copy_len);
+    return RC::SUCCESS;
   }
+
+  if (field->type() == AttrType::TEXTS) {
+    if (data_len < static_cast<size_t>(field->len())) {
+      copy_len = data_len + 1;
+      memcpy(record_data + field->offset(), value.data(), copy_len);
+    } else {
+      int64_t offset = 0;
+      RC rc = lob_handler_->insert_data(offset, data_len, value.data());
+      if (OB_FAIL(rc)) {
+        LOG_ERROR("Failed to insert lob data. rc=%s", strrc(rc));
+        return rc;
+      }
+      // store LOB handle: (offset, length)
+      int32_t lob_marker = -1;
+      memcpy(record_data + field->offset(), &lob_marker, sizeof(lob_marker));
+      memcpy(record_data + field->offset() + sizeof(lob_marker), &offset, sizeof(offset));
+      memcpy(record_data + field->offset() + sizeof(lob_marker) + sizeof(offset), &data_len, sizeof(data_len));
+    }
+    return RC::SUCCESS;
+  }
+
   memcpy(record_data + field->offset(), value.data(), copy_len);
   return RC::SUCCESS;
 }
@@ -277,6 +324,11 @@ RC Table::get_chunk_scanner(ChunkFileScanner &scanner, Trx *trx, ReadWriteMode m
 RC Table::create_index(Trx *trx, const FieldMeta *field_meta, const char *index_name)
 {
   return engine_->create_index(trx, field_meta, index_name);
+}
+
+RC Table::create_index(Trx *trx, const vector<const FieldMeta *> &field_metas, const char *index_name)
+{
+  return engine_->create_index(trx, field_metas, index_name);
 }
 
 RC Table::delete_record(const Record &record)

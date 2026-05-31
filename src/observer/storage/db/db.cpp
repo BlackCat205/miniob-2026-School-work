@@ -415,3 +415,30 @@ RC Db::init_dblwr_buffer()
 LogHandler        &Db::log_handler() { return *log_handler_; }
 BufferPoolManager &Db::buffer_pool_manager() { return *buffer_pool_manager_; }
 TrxKit            &Db::trx_kit() { return *trx_kit_; }
+
+
+
+RC Db::drop_table(const char *table_name)
+{
+  auto iter = opened_tables_.find(table_name);
+  if (iter == opened_tables_.end()) {
+    LOG_WARN("table not exist: %s", table_name);
+    return RC::SCHEMA_TABLE_NOT_EXIST;
+  }
+
+  Table *table = iter->second;
+
+  string meta_path = table_meta_file(path_.c_str(), table_name);
+  string data_path = table_data_file(path_.c_str(), table_name);
+  string lob_path  = table_lob_file(path_.c_str(), table_name);
+
+  opened_tables_.erase(iter);
+  delete table;
+
+  filesystem::remove(meta_path);
+  filesystem::remove(data_path);
+  filesystem::remove(lob_path);
+
+  LOG_INFO("drop table success: %s", table_name);
+  return RC::SUCCESS;
+}

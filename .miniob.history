@@ -1,0 +1,36 @@
+### 2026-05-31 11:09:52.032
+create table t1 (id int);
+### 2026-05-31 11:10:04.784
+drop table t1;
+### 2026-05-31 13:04:39.059
+create table t1 (id int, age int);
+### 2026-05-31 13:04:46.622
+show tables;
+### 2026-05-31 14:23:31.154
+desc t1;
+### 2026-05-31 14:38:39.953
+insert into t1 values (2, 'this is a very very long string that exceeds four bytes');
+### 2026-05-31 14:39:25.637
+create table t1 (id int, content text(16));
+### 2026-05-31 14:39:25.643
+insert into t1 values (1, 'hello');
+### 2026-05-31 14:39:53.652
+insert into t1 values (1, 'hello world');
+### 2026-05-31 14:39:53.654
+insert into t1 values (2, 'this is a very long string');
+### 2026-05-31 14:40:11.525
+select * from t1;
+### 2026-05-31 14:50:57.097
+create table t1 (id int, content text);
+### 2026-05-31 14:51:10.273
+create table text_table(id int, info text);
+### 2026-05-31 14:51:10.279
+insert into text_table values (1,'hello world');
+### 2026-05-31 14:51:10.281
+insert into text_table values (2,'foo bar');
+### 2026-05-31 14:51:10.285
+delete from text_table where id=1;
+### 2026-05-31 14:51:10.288
+select * from text_table;
+### 2026-05-31 14:51:10.290
+quit;
